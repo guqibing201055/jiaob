@@ -74,21 +74,16 @@ local ShieldConfig = {
     ShowRange = false,
 }
 
--- 步骤1：队友白名单
+-- 步骤1：重写白名单全局逻辑
 local TeammateWhitelist = {
-    Whitelist = {},
-    AutoTeam = true
+    Whitelist = {}
 }
 
 local function RefreshTeamWhitelist()
-    if not TeammateWhitelist.AutoTeam then return end
     TeammateWhitelist.Whitelist = {}
-    local myTeam = plr.Team
-    if not myTeam then return end
     for _, p in pairs(Players:GetPlayers()) do
-        if p ~= plr and p.Team == myTeam then
-            TeammateWhitelist.Whitelist[p.UserId] = true
-        end
+        if p == plr then continue end
+        TeammateWhitelist.Whitelist[p.UserId] = false
     end
 end
 
@@ -105,16 +100,14 @@ local AimCircle = nil
 local CurrentLockedPart = nil
 local RangedCrosshairGui = nil
 
--- 步骤4：ESP配置新增内透开关
+-- 步骤3：重写ESP配置
 local ESPConfig = {
     Enabled = false,
-    NameESP = true,
-    BoxESP = true,
-    HealthESP = true,
-    AntennaESP = false,
     TeamCheck = true,
-    MaxDistance = 1000,
     InsideWall = true,
+    FullBodyRed = false,
+    NameSize = 12,
+    MaxDistance = 1000,
     BoxColor = Color3.new(1, 0, 0),
     NameColor = Color3.new(1, 1, 1),
     HealthColorFull = Color3.new(0, 1, 0),
@@ -130,6 +123,11 @@ local TeleportConfig = {
 }
 local CurrentSpectatePlayer = nil
 local OriginalCameraSubject = nil
+
+-- 步骤8：新增视角切换全局变量
+local CameraState = {
+    IsFirstPerson = true
+}
 
 local function AddLoop(loop)
     table.insert(_G.GlobalFunLoops, loop)
@@ -340,7 +338,7 @@ local function UpdateAimScreenCircle()
     AimCircle.Position = UDim2.new(0.5, -radius, 0.5, -radius)
 end
 
--- 自瞄核心函数
+-- 自瞄核心函数（步骤5：添加白名单判断）
 local function StartAutoAimTurn()
     GlobalState.AutoAimTurn = true
     UpdateAimScreenCircle()
@@ -358,7 +356,8 @@ local function StartAutoAimTurn()
             local validTargets = {}
             for _, enemy in pairs(Players:GetPlayers()) do
                 if enemy == plr then continue end
-                if AimTurnConfig.TeammateWhitelistEnable and TeammateWhitelist.Whitelist[enemy.UserId] then continue end
+                -- 白名单判断：如果该玩家在白名单中且状态为true，则跳过（不锁定）
+                if TeammateWhitelist.Whitelist[enemy.UserId] then continue end
                 
                 local enemyChar = enemy.Character
                 local enemyHum = enemyChar and enemyChar:FindFirstChildOfClass("Humanoid")
@@ -805,36 +804,48 @@ local function OpenTeammateWhitelistWindow()
             if p == plr then continue end
             local isW = TeammateWhitelist.Whitelist[p.UserId]
             local f = Instance.new("Frame")
-            f.Size = UDim2.new(0.95,0,0,40)
+            f.Size = UDim2.new(0.95,0,0,60)  -- 高度增加适应头像
             f.BackgroundTransparency = 1
             f.Parent = scroll
 
+            -- 头像
+            local avatar = Instance.new("ImageLabel")
+            avatar.Size = UDim2.new(0,40,0,40)
+            avatar.Position = UDim2.new(0,10,0,10)
+            avatar.BackgroundColor3 = Color3.new(0.3,0.3,0.3)
+            avatar.Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=100&h=100", p.UserId)
+            avatar.ScaleType = Enum.ScaleType.Fit
+            avatar.Parent = f
+            local avCorner = Instance.new("UICorner")
+            avCorner.CornerRadius = UDim.new(0,4)
+            avCorner.Parent = avatar
+
+            -- 名字
             local name = Instance.new("TextLabel")
-            name.Size = UDim2.new(0.5,0,1,0)
-            name.Position = UDim2.new(0,10,0,0)
+            name.Size = UDim2.new(0.5,0,0,20)
+            name.Position = UDim2.new(0,60,0,20)
             name.BackgroundTransparency = 1
             name.Text = p.Name
             name.TextColor3 = isW and Color3.new(0,1,0) or Color3.new(1,1,1)
-            name.TextSize = 15
+            name.TextSize = 14
+            name.TextXAlignment = Enum.TextXAlignment.Left
             name.Parent = f
 
+            -- 开关按钮
             local btn = Instance.new("TextButton")
-            btn.Size = UDim2.new(0.25,0,0,35)
-            btn.Position = UDim2.new(0.72,0,0,2.5)
+            btn.Size = UDim2.new(0,60,0,35)
+            btn.Position = UDim2.new(0.75,0,0,12)
             btn.BackgroundColor3 = isW and Config.BtnRed or Config.BtnGreen
             btn.Text = isW and "移除" or "添加"
             btn.TextColor3 = Config.TextWhite
+            btn.TextSize = 13
             btn.Parent = f
-            local c = Instance.new("UICorner")
-            c.CornerRadius = UDim.new(0,5)
-            c.Parent = btn
+            local btnCorner = Instance.new("UICorner")
+            btnCorner.CornerRadius = UDim.new(0,5)
+            btnCorner.Parent = btn
 
             btn.MouseButton1Click:Connect(function()
-                if isW then
-                    TeammateWhitelist.Whitelist[p.UserId] = nil
-                else
-                    TeammateWhitelist.Whitelist[p.UserId] = true
-                end
+                TeammateWhitelist.Whitelist[p.UserId] = not TeammateWhitelist.Whitelist[p.UserId]
                 RefreshList()
             end)
         end
@@ -859,7 +870,7 @@ local function OpenTeammateWhitelistWindow()
     RefreshList()
 end
 
--- 全道具获取功能（原有，未修改）
+-- 全道具获取功能
 local function GetAllGameItems()
     local items = {}
     local addedNames = {}
@@ -1483,7 +1494,7 @@ local function OpenPositionTeleportWindow()
     Refresh()
 end
 
--- 步骤3：优化玩家传送窗口
+-- 玩家传送窗口
 local function OpenPlayerTeleportWindow()
     pcall(function() if CoreGui:FindFirstChild("PlayerTeleportWindow") then CoreGui.PlayerTeleportWindow:Destroy() end end)
     local loopTp = nil
@@ -1821,8 +1832,7 @@ local function OpenTeleportMainWindow()
     end)
 end
 
--- 步骤4、5：ESP核心函数与设置窗口
--- 辅助函数：清除ESP
+-- 步骤4：重写ESP绘制
 local function ClearESP()
     for _, drawing in pairs(ESPDrawings) do
         pcall(function() drawing:Destroy() end)
@@ -1842,7 +1852,8 @@ local function UpdateESP()
 
     for _, enemy in pairs(Players:GetPlayers()) do
         if enemy == plr then continue end
-        if ESPConfig.TeamCheck and TeammateWhitelist.Whitelist[enemy.UserId] then continue end
+        -- 白名单玩家不透视
+        if TeammateWhitelist.Whitelist[enemy.UserId] then continue end
         
         local enemyChar = enemy.Character
         local enemyHum = enemyChar and enemyChar:FindFirstChildOfClass("Humanoid")
@@ -1857,11 +1868,11 @@ local function UpdateESP()
         local headPos, headOnScreen = currentCamera:WorldToViewportPoint(enemyHead and enemyHead.Position or enemyRoot.Position + Vector3.new(0, 2, 0))
         local footPos, footOnScreen = currentCamera:WorldToViewportPoint(enemyRoot.Position - Vector3.new(0, 3, 0))
         
-        -- 内透：即使屏幕外也可显示方框/名字/血量（由AntennaESP控制天线）
+        -- 内透：即使屏幕外也可显示
         local shouldDraw = rootOnScreen or ESPConfig.InsideWall
         if not shouldDraw then continue end
 
-        if ESPConfig.BoxESP and shouldDraw then
+        if ESPConfig.BoxESP then
             local boxTopY = math.min(headPos.Y, footPos.Y)
             local boxBottomY = math.max(headPos.Y, footPos.Y)
             local boxHeight = boxBottomY - boxTopY
@@ -1880,13 +1891,18 @@ local function UpdateESP()
             table.insert(ESPDrawings, box)
 
             local boxStroke = Instance.new("UIStroke")
-            boxStroke.Color = ESPConfig.BoxColor
+            -- 全身红模式
+            if ESPConfig.FullBodyRed then
+                boxStroke.Color = Color3.new(1, 0, 0)
+            else
+                boxStroke.Color = ESPConfig.BoxColor
+            end
             boxStroke.Thickness = 2
             boxStroke.Parent = box
             table.insert(ESPDrawings, boxStroke)
         end
 
-        if ESPConfig.NameESP and shouldDraw then
+        if ESPConfig.NameESP then
             local espGui = CoreGui:FindFirstChild("ESPGui")
             if not espGui then return end
 
@@ -1897,14 +1913,14 @@ local function UpdateESP()
             nameLabel.Position = UDim2.new(0, rootPos.X - 100, 0, headPos.Y - 25)
             nameLabel.Text = enemy.Name
             nameLabel.TextColor3 = ESPConfig.NameColor
-            nameLabel.TextSize = 14
+            nameLabel.TextSize = ESPConfig.NameSize  -- 可调整大小
             nameLabel.TextStrokeTransparency = 0.5
             nameLabel.TextXAlignment = Enum.TextXAlignment.Center
             nameLabel.Parent = espGui
             table.insert(ESPDrawings, nameLabel)
         end
 
-        if ESPConfig.HealthESP and shouldDraw then
+        if ESPConfig.HealthESP then
             local espGui = CoreGui:FindFirstChild("ESPGui")
             if not espGui then return end
 
@@ -2011,7 +2027,7 @@ local function StopESP()
     end
 end
 
--- 步骤5：ESP设置窗口（可拖动）
+-- 步骤6：重写ESP设置窗口
 local function OpenESPSettings()
     pcall(function() if CoreGui:FindFirstChild("ESPSettings") then CoreGui.ESPSettings:Destroy() end end)
     
@@ -2165,13 +2181,78 @@ local function OpenESPSettings()
     Title("基础", 0)
     Toggle("白名单过滤", "TeamCheck", 1)
     Toggle("穿墙内透", "InsideWall", 2)
-    Num("最大距离", "MaxDistance", 10, 5000, 3)
+    Toggle("全身红模式", "FullBodyRed", 3)
+    Num("名字大小", "NameSize", 8, 30, 4)
+    Num("最大距离", "MaxDistance", 10, 5000, 5)
 
     Title("透视功能", 10)
     Toggle("名字", "NameESP", 11)
     Toggle("方框", "BoxESP", 12)
     Toggle("血量", "HealthESP", 13)
     Toggle("天线", "AntennaESP", 14)
+end
+
+-- 步骤9：新增可拖动视角切换悬浮窗函数
+local function CreateCameraSwitchButton()
+    pcall(function() if CoreGui:FindFirstChild("CameraSwitchBtn") then CoreGui.CameraSwitchBtn:Destroy() end end)
+    
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "CameraSwitchBtn"
+    sg.Parent = CoreGui
+    sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    sg.ResetOnSpawn = false
+    sg.IgnoreGuiInset = true
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0,60,0,60)
+    btn.Position = UDim2.new(0.5,-30,0.8,0)
+    btn.BackgroundColor3 = Color3.new(0,0,0)
+    btn.Text = "视角"
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.TextSize = 14
+    btn.Parent = sg
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1,0)
+    corner.Parent = btn
+
+    local isDragging = false
+    local dragStart, btnStart
+
+    btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            isDragging = true
+            dragStart = input.Position
+            btnStart = btn.Position
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if not isDragging then return end
+        if input.UserInputType == Enum.UserInputType.MouseMovement then
+            local delta = input.Position - dragStart
+            btn.Position = UDim2.new(0,btnStart.X.Offset+delta.X,0,btnStart.Y.Offset+delta.Y)
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            isDragging = false
+        end
+    end)
+
+    btn.MouseButton1Click:Connect(function()
+        local cam = Workspace.CurrentCamera
+        if not cam then return end
+        CameraState.IsFirstPerson = not CameraState.IsFirstPerson
+        if CameraState.IsFirstPerson then
+            cam.CameraType = Enum.CameraType.Custom
+            cam.CameraSubject = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+        else
+            cam.CameraType = Enum.CameraType.Custom
+            cam.CFrame = cam.CFrame * CFrame.new(0,0,-8)
+        end
+    end)
 end
 
 -- ====================== 主UI框架 ======================
@@ -2279,7 +2360,7 @@ minBtn.MouseButton1Click:Connect(function()
     floatBall.Visible = true
 end)
 
--- 关闭按钮事件（包含所有清理）
+-- 关闭按钮事件
 closeBtn.MouseButton1Click:Connect(function()
     ClearAllLoops()
     StopEnemyShield()
@@ -2423,7 +2504,6 @@ local function CreateSwitchWithSetting(text, getState, onEnable, onDisable, onSe
     end)
 end
 
--- 步骤6：通用页面新增速度/跳跃/重力设置
 local function ShowNormalPage()
     ClearContent()
     CreateTitle("飞行功能")
@@ -2535,7 +2615,6 @@ local function ShowCombatPage()
     CreateSwitchWithSetting("玩家透视ESP", function() return ESPConfig.Enabled end, StartESP, StopESP, OpenESPSettings, "ESPSettings")
 end
 
--- 步骤7：娱乐页面删除地图建筑去除
 local function ShowFunPage()
     ClearContent()
     CreateTitle("道具功能")
@@ -2548,6 +2627,9 @@ local function ShowFunPage()
     CreateSwitchBtn("远程武器瞄准优化", function() return RangedWeaponConfig.Enabled end, StartRangedWeaponOptimize, StopRangedWeaponOptimize)
     CreateTitle("隔离功能")
     CreateSwitchWithSetting("隔离敌人（自动推开）", function() return GlobalState.EnemyShield end, StartEnemyShield, StopEnemyShield, OpenShieldSettings, "ShieldSettings")
+    -- 步骤10：添加视角切换功能按钮
+    CreateTitle("视角切换")
+    CreateFuncBtn("开启视角切换按钮", Config.BtnOrange, CreateCameraSwitchButton)
 end
 
 local tabButtons = {}
@@ -2576,7 +2658,7 @@ AddTab("娱乐搞怪",110,ShowFunPage)
 tabButtons[1].BackgroundColor3 = Config.TabActive
 ShowNormalPage()
 
--- 主UI销毁事件（包含所有清理）
+-- 主UI销毁事件
 mainSg.Destroying:Connect(function()
     ClearAllLoops()
     StopEnemyShield()
@@ -2605,4 +2687,80 @@ end)
 
 plr.CharacterAdded:Connect(function()
     task.wait(0.5)
-end)
+end)-- ====================== 触碰删除地图建筑（追加功能，直接放最后） ======================
+local TouchDeleteConfig = {
+    Enabled = false,
+    DeleteDistance = 8,
+    IgnorePlayerParts = true,
+    IgnoreTools = true,
+    IgnoreAccessory = true,
+    SafeFloorYOffset = -2,
+}
+
+local function IsSafeFloor(part)
+    local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+    if not root or not part then return false end
+    return part.Position.Y < root.Position.Y + TouchDeleteConfig.SafeFloorYOffset
+end
+
+local function CanDeletePart(part)
+    if not part or not part:IsA("BasePart") then return false end
+    if part.Anchored == false then return false end
+    if part:FindFirstAncestorOfClass("Model") and part:FindFirstAncestorOfClass("Model"):FindFirstChildOfClass("Humanoid") then return false end
+    if part:FindFirstAncestorOfClass("Tool") then return false end
+    if part:FindFirstAncestorOfClass("Accessory") then return false end
+    if part:FindFirstAncestorOfClass("Player") then return false end
+    if part:FindFirstAncestorOfClass("CoreGui") then return false end
+    if part:FindFirstAncestorOfClass("ScreenGui") then return false end
+    if IsSafeFloor(part) then return false end
+    return true
+end
+
+local TouchDeleteLoop = nil
+local function StartTouchDeleteMap()
+    TouchDeleteConfig.Enabled = true
+    if TouchDeleteLoop then TouchDeleteLoop:Disconnect() end
+    TouchDeleteLoop = RunService.Heartbeat:Connect(function()
+        if not TouchDeleteConfig.Enabled then return end
+        pcall(function()
+            local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+            if not root then return end
+            local region = Region3.new(
+                root.Position - Vector3.new(TouchDeleteConfig.DeleteDistance, TouchDeleteConfig.DeleteDistance, TouchDeleteConfig.DeleteDistance),
+                root.Position + Vector3.new(TouchDeleteConfig.DeleteDistance, TouchDeleteConfig.DeleteDistance, TouchDeleteConfig.DeleteDistance)
+            )
+            local parts = Workspace:FindPartsInRegion3(region, nil, 1000)
+            for _, part in pairs(parts) do
+                if CanDeletePart(part) then
+                    part:Destroy()
+                end
+            end
+        end)
+    end)
+    AddLoop(TouchDeleteLoop)
+end
+
+local function StopTouchDeleteMap()
+    TouchDeleteConfig.Enabled = false
+    if TouchDeleteLoop then
+        TouchDeleteLoop:Disconnect()
+        TouchDeleteLoop = nil
+    end
+end
+
+-- 自动插入到「娱乐搞怪」分页
+local function InsertTouchDeleteButton()
+    task.spawn(function()
+        task.wait(0.5)
+        pcall(function()
+            local oldShowFunPage = ShowFunPage
+            function ShowFunPage()
+                oldShowFunPage()
+                CreateTitle("触碰删除（地图清理）")
+                CreateSwitchBtn("触碰删除地图建筑", function() return TouchDeleteConfig.Enabled end, StartTouchDeleteMap, StopTouchDeleteMap)
+            end
+        end)
+    end)
+end
+
+InsertTouchDeleteButton()
